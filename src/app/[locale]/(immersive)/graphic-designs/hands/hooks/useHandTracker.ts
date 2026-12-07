@@ -17,12 +17,12 @@ import type { HandsInput } from "../engine/input";
  * The webcam source, in two halves that no longer wait for each other:
  *
  * - The **model** (the MediaPipe wasm, ~12 MB, and the hand landmarker task,
- *   ~8 MB) needs no permission, so it starts loading when the gate mounts —
- *   `warm()`, from an effect — and lives for the life of the mount, shared by
- *   every camera start. The task file is fetched here with a progress count
- *   (`onProgress`, whole percent) and streamed into the landmarker; the gate
- *   shows the count if the visitor clicks before it has landed. A browser
- *   asking to save data waits for the click instead.
+ *   ~8 MB) starts loading on the camera click — `warm()`, from `start()` —
+ *   and lives for the life of the mount, shared by every camera start. It
+ *   used to load when the gate mounted, which cost the visitor who then chose
+ *   the pointer ~11 MB on the wire for nothing. The task file is fetched with
+ *   a progress count (`onProgress`, whole percent) and streamed into the
+ *   landmarker; the gate shows the count while it lands.
  * - The **camera**: `start()` must be called synchronously inside the gate
  *   click (getUserMedia runs in the user-gesture window — iOS is strict). The
  *   8 s timeout covers the camera alone: permission, stream, first frame.
@@ -269,16 +269,13 @@ export function useHandTracker({ input, onReady, onError, onProgress }: Options)
     return w;
   }, []);
 
-  useEffect(() => {
-    // No permission needed: start now unless the visitor asked to save data,
-    // in which case the ~20 MB wait for the click.
-    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (!saveData && typeof WebAssembly !== "undefined") warm();
-    return () => {
+  useEffect(
+    () => () => {
       if (warmRef.current) disposeWarm(warmRef.current);
       warmRef.current = null;
-    };
-  }, [warm]);
+    },
+    [],
+  );
 
   const stop = useCallback(() => {
     const s = session.current;

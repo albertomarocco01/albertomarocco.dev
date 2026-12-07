@@ -16,7 +16,7 @@ export interface VortexCopy {
   metaDescription: string;
   /** aria-label describing the interaction on the canvas wrapper */
   aria: string;
-  /** idle-scene hint, bottom-center — keeps its English voice in both locales, like the title */
+  /** idle-scene hint, bottom-center — translated (it kept the English voice until 2026-12; the title still does) */
   pickHint: string;
   exit: string;
   /** step-back button, labelled with the phase it returns to */
@@ -73,7 +73,7 @@ const it: VortexCopy = {
   metaDescription:
     "Un vortice 3D interattivo di lavori grafici selezionati — scegli una carta, fai girare il carosello, apri la gallery. Gira tutto nel tuo browser.",
   aria: "Image Vortex — gallery 3D interattiva. Invio apre il carosello, le frecce lo sfogliano, Esc esce.",
-  pickHint: "pick a card",
+  pickHint: "scegli una carta",
   exit: "← esci dalla demo",
   backToCarousel: "← carosello",
   backToVortex: "← vortex",

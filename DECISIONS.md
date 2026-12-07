@@ -1242,3 +1242,75 @@ ones above.
 - **Still true.** A phone shorter than ~650 px of viewport (SE, mini) cannot
   hold the second panel: it scrolls inside itself before the track moves, as
   before. Only emulated; not yet seen on such a device.
+
+## Cold start of the demos (2026-12-07)
+
+- **Why.** On a first visit (no shader cache for the site) three demos froze
+  the page while their first frame linked every program at once and built
+  each one's GPU pipeline: Parete 914–980 ms, Camera Oscura 838–942 ms, Image
+  Vortex 270 + 170 + 80 ms — on an Apple M5; a mid laptop pays several times
+  that. A second visit never showed it (the browser's shader cache is warm),
+  which is why three review rounds missed it. Steady state was already 120 fps.
+- **Measured with** a throwaway Chrome profile per run, the test browser's
+  Metal cache wiped, a trivial WebGL page loaded first (a wiped cache makes
+  the browser's own first context cost ~0.8 s on any page — not the site's),
+  then the long-animation-frames of the first 6 s.
+- **Parete (`WallScene.tsx` `warmUp`).** Behind the black stage, renders first
+  only `compile()` against the target set at that moment (so the variants are
+  the real frame's) until every program reports `isReady()`
+  (KHR_parallel_shader_compile, off the main thread); then real frames draw at
+  most one new pipeline (program × target type) each, holding back later draws
+  and the screen, so the first visible frame is a whole, normal one. Still
+  paths keep frames coming with `invalidate()`. Cold: no frame over ~50 ms,
+  room on screen ~0.4 s earlier.
+- **Camera Oscura (`darkroom-engine.ts` `warmStep`).** The engine's warm passes
+  ran inside the mount effect. Now `draw()` only compiles until the programs
+  are linked, then each frame reruns the warm passes drawing at most one new
+  pipeline (program × target format); no input is consumed meanwhile and the
+  tray stays black. Cold: no long frame, first image at the same time.
+- **Image Vortex (`VortexScene.jsx` `warmUp`, `VortexCard.jsx`).** Parete's
+  scheme, plus a zero-scale stand-in card (same `CARD_MATERIAL`) that gets the
+  card programs compiled before any texture lands, and each card uploading its
+  own texture (`gl.initTexture`) under a shared 4 ms-per-frame budget, hidden
+  until then. Cold: worst frame 270 → ~80–150 ms; what is left is the
+  `hasWebGL2()` probe's context creation (~65 ms).
+- **Guard.** All three give up after 6 s and render the old, blocking way: a
+  driver that never reports its programs linked must not leave a black stage.
+- **Mani (`HandsScene.tsx`, `hands.css`, `engine/world.ts`).** Not shaders:
+  the stage's first paint held the GPU process ~200 ms (the full-screen radial
+  gradient ~150, the gate ~60) and the canvas's `getContext`, a synchronous
+  round trip, queued behind it. The gradient now sits on the server-rendered
+  `.hands` box (same rect, same picture), painted while React still waits; the
+  WebGL probe and the canvas mount 4 frames after the stage commits. A
+  never-drawn stand-in card compiles the card program with `compileAsync`
+  while the prints download, the prints stay hidden until it is linked (6 s
+  fallback), and each print is uploaded with `initTexture` in its own load
+  callback. Cold: worst frame 190–230 → ~90–100 ms (what is left is the
+  browser painting the gradient, no script), blocking ~190 → ~10 ms.
+- **Not done.** The warm-ups are near-copies; a shared helper is possible for
+  Parete and Vortex (both r3f), not for the hand-built darkroom engine. Not
+  tried: software renderer, context loss during the warm-up, a real phone.
+
+## Two legibility / access fixes (2026-12-07)
+
+- **Row titles rest on `#6e6b63`, not `--ink-ghost`.** At 1.7:1 the list of
+  works on /websites and /xperiments could not be read until hovered and
+  vanished over a passing orb of the field. Still under `--ink-dim`, so focus
+  and the open row keep lifting it; index and meta stay ghost. Alberto's call
+  ("schiarisci un po'").
+- **Tarassaco's gate offers "oppure entra senza"** (`copy.skip`), as Mani has
+  "oppure usa il puntatore": straight to the Space / press-and-hold path
+  without asking for camera and microphone. It sets `sensorsEnabled` (the wind
+  loop and its listeners, not the sensors) and reuses `continueWithout`.
+  Checked without sensors only; the camera path is unchanged.
+- **Mani's model loads on the camera click, not at the gate's mount**
+  (`useHandTracker.ts`). The mount-time warm-up cost the visitor who then
+  chose the pointer ~11 MB on the wire. `start()` already called `warm()` and
+  the gate already counts the download, so only the mount effect went.
+  Reverses "the model loads from the gate's mount" (round 3, D). Alberto's call.
+- **Image Vortex's hint is translated** ("scegli una carta"); it had kept the
+  English voice in both locales. The title still does. Alberto's call.
+- **Parete's tour label steps out near the top and bottom edges**
+  (`TOUR.labelChromePx`, `wall-bus.ts` `placeLabel`): after a free orbit its
+  point could project onto the spec line or the controls. Not reproduced live
+  after the change — the framed views keep it mid-height.

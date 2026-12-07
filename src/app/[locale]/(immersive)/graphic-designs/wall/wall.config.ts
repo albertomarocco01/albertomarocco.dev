@@ -477,6 +477,9 @@ export const TOUR = {
    */
   labelGap: 0.6,
   labelEdgePx: 16,
+  /** … and steps out within this of the top or bottom edge: after a free orbit
+   *  its point can project onto the spec line, the controls or the exit */
+  labelChromePx: 96,
   /** … and on a viewport this narrow (a phone) it docks under the wall instead — see wall.css */
   labelDockBelowPx: 560,
   /** it hides while the camera is within this of the wall, metres */

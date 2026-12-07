@@ -22,6 +22,8 @@ export interface TarassacoCopy {
   /** gate */
   enable: string;
   initializing: string;
+  /** gate: straight to the Space / press-and-hold path, no permission asked */
+  skip: string;
   privacy: string;
   /** the word the intro progress bar resolves into */
   intro: string;
@@ -63,6 +65,7 @@ const en: TarassacoCopy = {
   exit: "← exit the demo",
   enable: "enable camera and microphone",
   initializing: "initializing…",
+  skip: "or enter without them",
   privacy:
     "camera and microphone are processed locally, in your browser. nothing is recorded, stored or sent anywhere.",
   intro: "BLOW",
@@ -95,6 +98,7 @@ const it: TarassacoCopy = {
   exit: "← esci dalla demo",
   enable: "attiva fotocamera e microfono",
   initializing: "avvio in corso…",
+  skip: "oppure entra senza",
   privacy:
     "fotocamera e microfono vengono elaborati in locale, nel tuo browser. niente viene registrato, salvato o inviato da nessuna parte.",
   intro: "SOFFIA",

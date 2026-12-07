@@ -43,7 +43,7 @@ function LoaderGlyph() {
   );
 }
 
-export function GateScene({ copy, onStart }: { copy: TarassacoCopy; onStart: () => void }) {
+export function GateScene({ copy, onStart, onSkip }: { copy: TarassacoCopy; onStart: () => void; onSkip: () => void }) {
   const [loading, setLoading] = useState(false);
 
   const handleClick = () => {
@@ -52,7 +52,7 @@ export function GateScene({ copy, onStart }: { copy: TarassacoCopy; onStart: () 
   };
 
   return (
-    <div className="absolute inset-0 flex items-center justify-center z-50 bg-black">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 z-50 bg-black">
       <button type="button" onClick={handleClick} disabled={loading} className="tara-gate-btn">
         {loading ? (
           <>
@@ -68,6 +68,11 @@ export function GateScene({ copy, onStart }: { copy: TarassacoCopy; onStart: () 
             </span>
           </>
         )}
+      </button>
+      {/* Nobody should have to refuse a camera prompt to see the piece: the
+          Space / press-and-hold path, offered up front. */}
+      <button type="button" onClick={onSkip} className="tara-error-alt">
+        {copy.skip}
       </button>
 
       {/* Consent / privacy notice. Even though processing is 100% local, EU/IT

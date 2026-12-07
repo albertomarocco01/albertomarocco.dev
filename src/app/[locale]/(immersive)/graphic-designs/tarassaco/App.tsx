@@ -124,7 +124,12 @@ export default function App({ copy }: { copy: TarassacoCopy }) {
       {/* start() inside the click: the permission prompt and the audio resume
           need the user gesture. */}
       {scene === '0-gate' && (
-        <GateScene copy={copy} onStart={() => { setSensorsEnabled(true); start(); }} />
+        <GateScene
+          copy={copy}
+          onStart={() => { setSensorsEnabled(true); start(); }}
+          // `enabled` is the wind loop (and its Space / hold listeners), not the sensors
+          onSkip={() => { setSensorsEnabled(true); continueWithout(); }}
+        />
       )}
       
       {scene === '1-intro' && (

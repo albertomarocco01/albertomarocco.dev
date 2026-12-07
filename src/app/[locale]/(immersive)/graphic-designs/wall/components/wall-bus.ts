@@ -171,6 +171,7 @@ export class WallBus {
       this.labelDocked = false;
       el.classList.remove("is-docked");
     }
+    if (y < TOUR.labelChromePx || y > window.innerHeight - TOUR.labelChromePx) visible = false;
     this.showLabel(el, visible);
     if (!visible) return;
     const max = window.innerWidth - el.offsetWidth - TOUR.labelEdgePx;
