@@ -19,6 +19,27 @@ const setCanvasCursor = (canvas, value) => {
   canvas.style.cursor = value;
 };
 
+// Shared with the cold-start warm-up in VortexScene, whose stand-in card must
+// ask for the very same shader programs.
+export const CARD_MATERIAL = {
+  roughness: SCENE_CONFIG.cards.material.roughness,
+  metalness: SCENE_CONFIG.cards.material.metalness,
+  envMapIntensity: SCENE_CONFIG.cards.material.envMapIntensity,
+  emissiveIntensity: SCENE_CONFIG.cards.material.emissiveIntensity,
+  emissive: '#ffffff',
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 1,
+};
+
+// A texture goes to the GPU the first time its card is drawn, and a ring's
+// cards land together: on a cold visit 30-odd uploads (~2 ms of decode and
+// copy each on an M5) fell in one frame. Each card uploads its own from its
+// frame callback, hidden until then, and a frame takes no more uploads once
+// this budget is spent (one always goes up).
+const UPLOAD_BUDGET_MS = 4;
+const uploads = { at: -1, spent: 0 };
+
 /**
  * VortexCard — renders one image card.
  * Supports phase-aware interactions: hover only in "idle", click triggers selection.
@@ -129,8 +150,26 @@ export function VortexCard({
   // { cursor: auto }` is an ancestor with its own specified value, so the canvas
   // inherits `auto` from it and never sees an inline override set on <body>.
   const { gl } = useThree();
+  const uploadedRef = useRef(false);
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
+    if (!uploadedRef.current) {
+      if (uploads.at !== clock.elapsedTime) {
+        uploads.at = clock.elapsedTime;
+        uploads.spent = 0;
+      }
+      const mesh = meshRef.current;
+      if (uploads.spent >= UPLOAD_BUDGET_MS) {
+        if (mesh) mesh.visible = false;
+        return;
+      }
+      const t = performance.now();
+      gl.initTexture(texture);
+      uploads.spent += performance.now() - t;
+      uploadedRef.current = true;
+      if (mesh) mesh.visible = true;
+    }
+
     if (!usedAnimGroupRef.current || !floating.enabled || reduceMotion) return;
     // Solo floating attivo durante idle
     if (phase !== 'idle') return;
@@ -251,18 +290,7 @@ export function VortexCard({
             raycast={interactive ? THREE.Mesh.prototype.raycast : NO_RAYCAST}
             geometry={geometry}
           >
-            <meshStandardMaterial
-              ref={materialRef}
-              map={texture}
-              roughness={SCENE_CONFIG.cards.material.roughness}
-              metalness={SCENE_CONFIG.cards.material.metalness}
-              envMapIntensity={SCENE_CONFIG.cards.material.envMapIntensity}
-              emissiveIntensity={SCENE_CONFIG.cards.material.emissiveIntensity}
-              emissive="#ffffff"
-              side={THREE.DoubleSide}
-              transparent={true}
-              opacity={1}
-            />
+            <meshStandardMaterial ref={materialRef} map={texture} {...CARD_MATERIAL} />
           </mesh>
         </group>
       </group>

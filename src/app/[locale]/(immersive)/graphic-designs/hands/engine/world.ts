@@ -202,6 +202,8 @@ export class World {
   /** hover answers the hand and the pointer, never a touch */
   hoverEnabled = true;
   onEvent: (e: WorldEvent) => void = () => {};
+  /** a print has loaded, before its card exists (the scene uploads it there) */
+  onTexture: (texture: THREE.Texture) => void = () => {};
 
   constructor(private readonly anisotropy: number) {}
 
@@ -221,6 +223,7 @@ export class World {
           texture.anisotropy = this.anisotropy;
           texture.generateMipmaps = true;
           texture.minFilter = THREE.LinearMipmapLinearFilter;
+          this.onTexture(texture);
           this.addCard(index, texture);
         },
         undefined,

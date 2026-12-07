@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MeshReflectorMaterial, useFBO } from "@react-three/drei";
 import * as THREE from "three";
@@ -46,6 +46,75 @@ const TARGET = { depthBuffer: false, stencilBuffer: false };
 function driveBackLight(light: THREE.Light, want: number, still: boolean, dt: number): void {
   light.intensity = still ? want : THREE.MathUtils.damp(light.intensity, want, TOUR.backLight.lambda, dt);
 }
+/** `isReady()` (the non-blocking COMPLETION_STATUS query) is in three but not in its types. */
+type Program = THREE.WebGLProgram & { isReady(): boolean };
+/**
+ * Cold start. The first real frame used to link every program in the pipeline
+ * — the room's, the loop's, the reflector's blur, the composer's passes — and
+ * build each one's GPU pipeline, all at once: on a visit with no shader cache
+ * that held the page for ~0.9 s on an M5. Two stages, the stage black meanwhile:
+ *  1. every render only compiles — `compile()` hands the shaders over against
+ *     the target set at that moment, so the variants are the ones the real
+ *     frame asks for — until all are linked (KHR_parallel_shader_compile does
+ *     it off the main thread);
+ *  2. real frames, but one new pipeline (a program × a target type) a frame:
+ *     its first draw costs 10–30 ms (ANGLE resolves the program and builds
+ *     the pipeline). Later draws of the frame are held back, the screen's
+ *     included, so nothing shows until a frame has drawn the room whole.
+ * `step()` runs at the top of a frame: true once the last frame was whole.
+ * Module scope for the same reason as `driveBackLight`: the renderer comes
+ * from a hook.
+ */
+function warmUp(gl: THREE.WebGLRenderer) {
+  const render = gl.render;
+  const draw = gl.renderBufferDirect;
+  gl.render = (scene, camera) => void gl.compile(scene, camera);
+  let linking = true;
+  let programs = -1;
+  const seen = new Set<string>();
+  let fresh = false; // this frame has drawn its one new pipeline
+  let held = true; // and held a draw back
+  // A driver that never reports its programs linked must not leave the stage
+  // black: past this the room renders the old way, blocking first frame and all.
+  const deadline = performance.now() + 6000;
+  return {
+    step(): boolean {
+      if (performance.now() > deadline) return true;
+      if (linking) {
+        const list = (gl.info.programs ?? []) as Program[];
+        // ready once none are new since the last frame and all are linked
+        if (list.length === programs && list.every((p) => p.isReady())) {
+          linking = false;
+          gl.render = render;
+          gl.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+            const target = gl.getRenderTarget();
+            const { currentProgram } = gl.properties.get(material) as { currentProgram?: THREE.WebGLProgram };
+            const key = `${currentProgram?.id}:${target ? target.texture.type : "screen"}`;
+            const isNew = !seen.has(key);
+            if ((isNew && fresh) || (!target && held)) {
+              held = true;
+              return;
+            }
+            if (isNew) {
+              fresh = true;
+              seen.add(key);
+            }
+            draw(camera, scene, geometry, material, object, group);
+          };
+        }
+        programs = list.length;
+        return false;
+      }
+      if (!held) return true;
+      fresh = held = false;
+      return false;
+    },
+    stop(): void {
+      gl.render = render;
+      gl.renderBufferDirect = draw;
+    },
+  };
+}
 export function WallScene({
   reduced,
   software,
@@ -79,6 +148,18 @@ export function WallScene({
   const [back] = useState(() => new WallBack());
   /** seconds into the pitch station's pulse of the lamps; −1 when none runs */
   const pulseAt = useRef(-1);
+  /** the cold start, until the room has drawn whole once (see `warmUp`) */
+  const warm = useRef<ReturnType<typeof warmUp> | null>(null);
+
+  // A layout effect, so the patch is in before the first frame can render.
+  useLayoutEffect(() => {
+    const w = warmUp(gl);
+    warm.current = w;
+    return () => {
+      warm.current = null;
+      w.stop();
+    };
+  }, [gl]);
 
   useEffect(
     () => () => {
@@ -128,6 +209,15 @@ export function WallScene({
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1);
+    if (warm.current) {
+      if (warm.current.step()) {
+        warm.current.stop();
+        warm.current = null;
+      } else {
+        invalidate(); // the still paths run on demand: keep frames coming until the room is whole
+        loop.markDirty(); // a warming frame may not have painted the loop; the whole one must
+      }
+    }
     // a palette chosen in the chrome lands here, in the frame it was asked for
     if (bus.loopSeq() !== seenLoop.current) {
       seenLoop.current = bus.loopSeq();

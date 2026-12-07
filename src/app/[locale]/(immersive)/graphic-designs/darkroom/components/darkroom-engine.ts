@@ -55,6 +55,8 @@ import {
 
 type RT = THREE.WebGLRenderTarget;
 type Uniforms = Record<string, THREE.IUniform>;
+/** `isReady()` (the non-blocking COMPLETION_STATUS query) is in three but not in its types. */
+type Program = THREE.WebGLProgram & { isReady(): boolean };
 
 class PingPong {
   constructor(
@@ -242,6 +244,18 @@ export class DarkroomEngine {
   private sloshAmp = 0;
   private sloshPhase = 0;
   private readonly slosh = new THREE.Vector2();
+
+  /** the cold start (see `warmStep`), null once a frame has drawn every pass.
+   *  Set before the constructor runs: its draws already go through it. */
+  private warm: { linking: boolean; deadline: number; seen: Set<string>; fresh: boolean; held: boolean } | null = {
+    linking: true,
+    // a driver that never reports its programs linked must not leave the tray
+    // black: past this the warm passes run the old way, blocking and all
+    deadline: performance.now() + 6000,
+    seen: new Set(),
+    fresh: false, // this frame has drawn its one new pipeline
+    held: true, // and held a draw back
+  };
 
   constructor(gl: THREE.WebGLRenderer, bus: TrayBus, tier: Tier) {
     this.gl = gl;
@@ -595,6 +609,43 @@ export class DarkroomEngine {
 
   // ── warm-up: compile every program before the first visible frame ───────
 
+  /**
+   * Cold start. The warm passes used to link all fifteen programs and build
+   * their GPU pipelines inside the mount: with no shader cache that held the
+   * page ~0.8 s on an M5. Now, the tray black meanwhile:
+   *  1. every `draw` only compiles (the constructor's and `setMode`'s warm
+   *     passes hand the shaders over against their real targets) until all
+   *     are linked — KHR_parallel_shader_compile does it off the main thread;
+   *  2. each frame reruns the warm passes drawing one new pipeline (a program
+   *     × a target format, 10–60 ms the first time); the rest are held back,
+   *     the screen too while an earlier pass of the frame is. Every buffer is
+   *     still blank, so a composite that does draw is the whole tray at rest.
+   * No input is consumed meanwhile, so a held draw loses nothing; the frame
+   * that draws every pass ends it. True while the frame belongs to the warm-up.
+   */
+  private warmStep(): boolean {
+    const w = this.warm!;
+    if (w.linking) {
+      if (performance.now() > w.deadline) {
+        this.warm = null;
+        this.warmBrush();
+        if (this._mode === "fluid") this.warmFluid();
+        return false;
+      }
+      if (!((this.gl.info.programs ?? []) as Program[]).every((p) => p.isReady())) {
+        this.wakeFn?.();
+        return true;
+      }
+      w.linking = false;
+    }
+    w.fresh = w.held = false;
+    this.warmBrush();
+    if (this._mode === "fluid") this.warmFluid();
+    if (w.held) this.wakeFn?.();
+    else this.warm = null;
+    return true;
+  }
+
   private warmBrush() {
     this.brush(0.5, 0.5, 0.01, 0);
     this.coverageMat.uniforms.u_exposure.value = this.exposure.read.texture;
@@ -831,6 +882,7 @@ export class DarkroomEngine {
 
   step(delta: number) {
     if (this.disposed) return;
+    if (this.warm && this.warmStep()) return;
     const dt = Math.min(Math.max(delta, 0), 0.1);
     this.time += dt;
 
@@ -1332,6 +1384,21 @@ export class DarkroomEngine {
   private draw(material: THREE.ShaderMaterial, target: RT | null) {
     this.mesh.material = material;
     this.gl.setRenderTarget(target);
+    const w = this.warm;
+    if (w) {
+      // the program key follows the target set above (output colour space)
+      if (w.linking) return void this.gl.compile(this.scene, this.camera);
+      const key = `${material.uuid}:${target ? `${target.texture.format}/${target.texture.type}` : "screen"}`;
+      const isNew = !w.seen.has(key);
+      if ((isNew && w.fresh) || (!target && w.held)) {
+        w.held = true;
+        return;
+      }
+      if (isNew) {
+        w.fresh = true;
+        w.seen.add(key);
+      }
+    }
     this.gl.render(this.scene, this.camera);
   }
 

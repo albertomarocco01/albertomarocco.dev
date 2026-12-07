@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { hasWebGL2 } from "@/lib/webgl-caps";
@@ -7,6 +7,7 @@ import { CAMERA_FOV_DEG, CAMERA_Z, DPR_RANGE, FIST_CURL } from "../hands.config"
 import { HandTracker, type HandState, type WorldSample } from "../engine/hand";
 import { LM, type HandsInput } from "../engine/input";
 import { World, type WorldEvent } from "../engine/world";
+import { createCardMaterial } from "../engine/cardMaterial";
 import type { HandsCopy } from "../copy";
 
 /**
@@ -28,10 +29,34 @@ interface SceneProps {
   onEvent: (e: WorldEvent) => void;
 }
 
+/**
+ * Frames to wait after the stage first commits before probing and mounting.
+ * Creating a context is a synchronous round trip to the GPU process, and on a
+ * browser with no shader cache that process is busy painting the page's first
+ * frames: probed during render, the probe waited out the background's first
+ * paint (~95 ms on an M5) and the canvas's own context then the gate's
+ * (~55 ms). After the wait the two run back to back: the probe meets what is
+ * left of the gate's paint (~55 ms), the canvas none.
+ * shortcut: a frame count, not a signal — 10 frames cleared the gate's paint
+ * too on the M5 but held the prints back ~170 ms on every visit; 4 is the
+ * compromise, revisit if a slower GPU shows the probe above ~100 ms.
+ */
+const MOUNT_AFTER_FRAMES = 4;
+
 export function HandsScene({ copy, input, reticles, worldRef, reducedMotion, onEvent }: SceneProps) {
   // three 0.185 is WebGL2-only: the shared probe (released right away) decides
-  // between the canvas and the message before anything mounts.
-  const webgl = useMemo(() => hasWebGL2(), []);
+  // between the canvas and the message, after the wait above; null until then.
+  const [webgl, setWebgl] = useState<boolean | null>(null);
+  useEffect(() => {
+    let frames = 0;
+    let id = 0;
+    const tick = () => {
+      if (++frames < MOUNT_AFTER_FRAMES) id = requestAnimationFrame(tick);
+      else setWebgl(hasWebGL2());
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, []);
   const [contextLost, setContextLost] = useState(false);
   const [renderer, setRenderer] = useState<THREE.WebGLRenderer | null>(null);
   const visible = useTabVisible();
@@ -55,6 +80,7 @@ export function HandsScene({ copy, input, reticles, worldRef, reducedMotion, onE
     };
   }, [renderer]);
 
+  if (webgl === null) return null;
   if (!webgl) {
     return <div className="hands-fallback" role="alert">{copy.noWebgl}</div>;
   }
@@ -217,6 +243,9 @@ function Field({ input, reticles, worldRef, reducedMotion, onEvent }: FieldProps
   useEffect(() => {
     const w = new World(Math.min(4, gl.capabilities.getMaxAnisotropy()));
     w.onEvent = (e) => onEventRef.current(e);
+    // Each print goes to the GPU as it lands, one per load callback, rather
+    // than all fourteen in the first frame that draws them (~31 ms at once).
+    w.onTexture = (t) => gl.initTexture(t);
     world.current = w;
     worldRef.current = w;
     scene.add(w.root);
@@ -227,10 +256,34 @@ function Field({ input, reticles, worldRef, reducedMotion, onEvent }: FieldProps
     const v = viewport.getCurrentViewport(camera, ORIGIN);
     w.resize(v.width, v.height, size.height);
     layout.current = { w: size.width, h: size.height, vw: v.width, vh: v.height };
+    // Cold start: the first frame with a print used to link the card program
+    // on the spot (50–90 ms on an M5 with no shader cache). A stand-in card,
+    // never drawn, has it compiled off the thread (KHR_parallel_shader_compile)
+    // while the prints download; they stay hidden until it is linked — they
+    // fade in from nothing anyway. Its material keeps the program alive for
+    // the cards. Past 6 s a driver that never says "ready" gets the old way.
+    const stand = new THREE.Mesh(
+      new THREE.PlaneGeometry(),
+      createCardMaterial(new THREE.Texture(), 0, 0, 0.5, 0.5),
+    );
+    let warming = true;
+    const reveal = () => {
+      if (!warming) return;
+      warming = false;
+      w.root.visible = true;
+    };
+    const fallback = setTimeout(reveal, 6000);
+    w.root.visible = false;
+    void gl.compileAsync(stand, camera, scene).then(reveal);
     w.load();
     // Development only: let a test script read the world and drive the bus.
     if (process.env.NODE_ENV === "development") exposeForTests(w, input);
     return () => {
+      warming = false;
+      clearTimeout(fallback);
+      stand.geometry.dispose();
+      stand.material.uniforms.u_map.value.dispose();
+      stand.material.dispose();
       scene.remove(w.root);
       w.dispose();
       world.current = null;

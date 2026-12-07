@@ -20,7 +20,13 @@
 .hands {
   position: fixed;
   inset: 0;
-  background: #000;
+  /* the space: #000 at the edges, the site's near-black at the centre — no
+     floor, no room, no fog; the canvas above it is transparent. Painted here,
+     on the server-rendered box, not on the client-only stage: on a browser
+     with no shader cache the gradient's first paint holds the GPU ~150 ms, and
+     on the stage it landed with the gate and the WebGL context, blocking both.
+     Same box as the stage, so the same picture. */
+  background: radial-gradient(70% 60% at 50% 50%, #0a0a0c, #000 78%);
   color: var(--ink);
   /* the pointer is restored for the whole immersive group in globals.css */
   isolation: isolate;
@@ -30,9 +36,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  /* the space: #000 at the edges, the site's near-black at the centre — no
-     floor, no room, no fog; the canvas above it is transparent */
-  background: radial-gradient(70% 60% at 50% 50%, #0a0a0c, #000 78%);
+  /* transparent: the space is painted by `.hands` underneath */
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
