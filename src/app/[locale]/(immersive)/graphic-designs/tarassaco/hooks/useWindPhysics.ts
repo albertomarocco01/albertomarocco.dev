@@ -233,8 +233,8 @@ export function useWindPhysics({
     const initFace = async () => {
       try {
         // Self-hosted, versioned by folder (see next.config.ts): the wasm and
-        // the float16 model of the pinned @mediapipe/tasks-vision@1.0.1.
-        const vision = await FilesetResolver.forVisionTasks("/mediapipe/1.0.1/wasm");
+        // the float16 model of the pinned @mediapipe/tasks-vision@1.1.0.
+        const vision = await FilesetResolver.forVisionTasks("/mediapipe/1.1.0/wasm");
         // GPU first; the CPU delegate when there is no WebGL2 or the GPU one
         // fails to build. If both fail the wind stays on the microphone.
         const delegates = hasWebGL2() ? (['GPU', 'CPU'] as const) : (['CPU'] as const);
@@ -243,7 +243,7 @@ export function useWindPhysics({
           try {
             const faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
               baseOptions: {
-                modelAssetPath: "/mediapipe/1.0.1/face_landmarker.task",
+                modelAssetPath: "/mediapipe/1.1.0/face_landmarker.task",
                 delegate,
               },
               outputFaceBlendshapes: false,

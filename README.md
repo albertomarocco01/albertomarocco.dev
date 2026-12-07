@@ -9,7 +9,7 @@ painted by a single shared, scissored canvas.
 
 Next.js 16.3 (App Router, TypeScript 6, Turbopack) · React 19.2 · three +
 @react-three/fiber 9 + drei 10 · @react-three/postprocessing (wall, vortex) ·
-GSAP + `@gsap/react` · Lenis · `@mediapipe/tasks-vision` 1.0.1, self-hosted
+GSAP + `@gsap/react` · Lenis · `@mediapipe/tasks-vision` 1.1.0, self-hosted
 (hands, tarassaco) · `next/font` (Fraunces, JetBrains Mono) ·
 `@vercel/analytics` (cookieless) · Vercel.
 

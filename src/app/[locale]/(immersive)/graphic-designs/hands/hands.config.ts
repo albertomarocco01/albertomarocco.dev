@@ -38,10 +38,10 @@ export const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   facingMode: "user",
 };
 export const VIDEO_ASPECT = 4 / 3;
-export const MEDIAPIPE_WASM = "/mediapipe/1.0.1/wasm";
-export const HAND_MODEL = "/mediapipe/1.0.1/hand_landmarker.task";
+export const MEDIAPIPE_WASM = "/mediapipe/1.1.0/wasm";
+export const HAND_MODEL = "/mediapipe/1.1.0/hand_landmarker.task";
 /** The camera alone — permission, stream, first frame — must be up within this.
- *  The model (wasm + task, ~20 MB) loads from the gate's mount and has no clock:
+ *  The model (wasm + task, ~20 MB) loads from the camera click and has no clock:
  *  its download progress shows in the gate instead. */
 export const INIT_TIMEOUT_MS = 8000;
 /** Unmount with the model still loading: its console filter is released when
